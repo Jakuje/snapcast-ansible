@@ -31,6 +31,7 @@
     snapserver_buffer: 200
   handlers:
     - name: Restart snapserver user session
+      become: yes
       service:
         name: "user@{{ snapserver_uid }}.service"
         state: restarted
@@ -60,9 +61,10 @@
     - name: Install dependencies
       become: yes
       apt:
+        update_cache: true
+        cache_valid_time: 3600
         pkg:
         - curl
-        - apt-transport-https
         - avahi-daemon
         - pipewire
         - pipewire-bin
@@ -75,6 +77,7 @@
         url: https://soloist-builds.spotifycdn.com/soloist_release_arm64.tar.gz
         dest: /tmp/soloist_release_arm64.tar.gz
         mode: '0644'
+        force: true
 
     - name: Extract Spotify Soloist binary to /usr/local/bin
       become: yes
@@ -91,14 +94,7 @@
     - name: Install monthly auto-updater to prevent 90-day Soloist binary expiration
       become: yes
       copy:
-        content: |
-          #!/bin/sh
-          set -e
-          curl -fsSL https://soloist-builds.spotifycdn.com/soloist_release_arm64.tar.gz -o /tmp/soloist_release_arm64.tar.gz
-          tar -xzf /tmp/soloist_release_arm64.tar.gz -C /usr/local/bin soloist
-          chmod 0755 /usr/local/bin/soloist
-          rm -f /tmp/soloist_release_arm64.tar.gz
-          systemctl restart soloist.service
+        src: update-soloist.sh
         dest: /etc/cron.monthly/update-soloist
         owner: root
         group: root
@@ -120,6 +116,7 @@
       get_url:
         url: "{{ download_url }}"
         dest: /tmp/snapserver-latest.deb
+        force: true
 
     - name: ensure snapserver is updated
       become: yes
@@ -180,9 +177,13 @@
         creates: /var/lib/systemd/linger/snapserver
 
     - name: Enable PipeWire and WirePlumber globally for user sessions
+      become: yes
       command: systemctl --global enable pipewire.socket pipewire.service wireplumber.service
+      args:
+        creates: /etc/systemd/user/default.target.wants/wireplumber.service
 
     - name: Ensure snapserver user systemd instance is running
+      become: yes
       service:
         name: "user@{{ snapserver_uid }}.service"
         state: started
@@ -228,19 +229,6 @@
         mode: '0644'
       notify: Restart snapserver
 
-    - name: Ensure server services are started and enabled
-      become: true
-      service:
-        name: "{{ item }}"
-        state: restarted
-        enabled: true
-        daemon_reload: true
-      loop:
-        - avahi-daemon
-        - snapserver
-        - soloist
-        - soloist-pipe
-
 - hosts: clients
   vars:
     snapclient_opts: "--player alsa"
@@ -257,6 +245,7 @@
       become: true
       apt:
         update_cache: yes
+        cache_valid_time: 3600
         pkg:
           - alsa-utils
 
@@ -276,17 +265,12 @@
       get_url:
         url: "{{ download_url }}"
         dest: /tmp/snapclient-latest.deb
+        force: true
 
     - name: ensure snapclient is updated
       become: true
       apt:
         deb: /tmp/snapclient-latest.deb
-
-    - name: Disable systemd lingering for snapclient user if enabled
-      become: true
-      command: loginctl disable-linger snapclient
-      args:
-        removes: /var/lib/systemd/linger/snapclient
 
     - name: Ensure snapclient user is in the audio group
       become: true
@@ -304,11 +288,3 @@
         group: root
         mode: '0644'
       notify: Restart snapclient
-
-    - name: Restart snapclient
-      become: true
-      service:
-        name: snapclient
-        state: restarted
-        enabled: true
-        daemon_reload: true
