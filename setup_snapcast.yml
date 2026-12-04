@@ -30,6 +30,11 @@
     soloist_device_name: "RPi4s"
     snapserver_buffer: 200
   handlers:
+    - name: Restart snapserver user session
+      service:
+        name: "user@{{ snapserver_uid }}.service"
+        state: restarted
+
     - name: Restart snapserver
       become: yes
       service:
@@ -157,6 +162,7 @@
         owner: root
         group: root
         mode: '0644'
+      notify: Restart snapserver user session
 
     - name: Get snapserver user UID
       getent:
@@ -165,13 +171,21 @@
 
     - name: Set snapserver_uid fact
       set_fact:
-        snapserver_uid: "{{ getent_passwd['snapserver'][1] }}"
+        snapserver_uid: "{{ ansible_facts['getent_passwd']['snapserver'][1] }}"
 
     - name: Enable systemd lingering for snapserver user so PipeWire runs headless
       become: yes
       command: loginctl enable-linger snapserver
       args:
         creates: /var/lib/systemd/linger/snapserver
+
+    - name: Enable PipeWire and WirePlumber globally for user sessions
+      command: systemctl --global enable pipewire.socket pipewire.service wireplumber.service
+
+    - name: Ensure snapserver user systemd instance is running
+      service:
+        name: "user@{{ snapserver_uid }}.service"
+        state: started
 
     - name: Deploy Soloist environment file
       become: true
@@ -239,18 +253,6 @@
         daemon_reload: true
 
   tasks:
-    - name: Ensure PipeWire is removed on pure-ALSA client nodes
-      become: true
-      apt:
-        state: absent
-        purge: true
-        autoremove: true
-        name:
-          - pipewire
-          - pipewire-pulse
-          - pipewire-alsa
-          - wireplumber
-
     - name: Install ALSA utilities and snapclient
       become: true
       apt:
