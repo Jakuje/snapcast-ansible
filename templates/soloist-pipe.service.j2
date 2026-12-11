@@ -1,6 +1,6 @@
 [Unit]
 Description=Bridge PipeWire soloist_sink to Snapserver FIFO
-After=snapserver.service soloist.service
+After=snapserver.service soloist.service user@{{ snapserver_uid }}.service
 Requires=snapserver.service
 Wants=user@{{ snapserver_uid }}.service
 PartOf=snapserver.service
@@ -10,7 +10,8 @@ Type=simple
 User=snapserver
 Group=snapserver
 Environment="XDG_RUNTIME_DIR=/run/user/{{ snapserver_uid }}"
-ExecStart=/bin/sh -c 'exec /usr/bin/pw-record --raw --target soloist_sink -P stream.capture.sink=true --rate 48000 --channels 2 --format s16 - > /run/snapserver/spotify_fifo'
+ExecStartPre=/bin/sh -c 'for i in $(seq 1 20); do [ -p /run/snapserver/spotify_fifo ] && exit 0; sleep 0.25; done; exit 1'
+ExecStart=/bin/sh -c 'exec /usr/bin/pw-record --raw --target soloist_sink -P stream.capture.sink=true --rate 48000 --channels 2 --format s16 - | exec dd of=/run/snapserver/spotify_fifo conv=nocreat bs=4096 status=none'
 Restart=always
 RestartSec=2
 
